@@ -523,6 +523,156 @@ _LANDING_COLORS = [
 ]
 
 
+def _map_model(
+    names: list[str],
+    files_by_name: dict[str, list[str]],
+    edges: list[tuple[str, str, int]],
+) -> tuple[dict, dict, dict, dict, list, list]:
+    """Shared geometry and tables for the two generated map pages.
+
+    Returns (pos, radius, detail, rows, file_sections): the force layout,
+    the panel data (files + weighted neighbours per name), the summary
+    table rows and the files-by-name sections. Callers that need the
+    circles pushed apart (the game map's hubs) mutate pos with
+    _spread_overlaps before building the SVG.
+    """
+    pos = _route_layout(names, edges)
+    radius = {
+        name: 11 + 4.5 * math.sqrt(len(files_by_name[name])) for name in names
+    }
+    out_edges: dict[str, list[tuple[str, int]]] = {name: [] for name in names}
+    in_edges: dict[str, list[tuple[str, int]]] = {name: [] for name in names}
+    for a, b, c in edges:
+        out_edges[a].append((b, c))
+        in_edges[b].append((a, c))
+    detail = {
+        name: {
+            "files": files_by_name[name],
+            "out": [[b, c] for b, c in out_edges[name]],
+            "in": [[a, c] for a, c in in_edges[name]],
+        }
+        for name in names
+    }
+    rows = []
+    for name in names:
+        rows.append(
+            f'<tr><td><button type="button" class="routebtn" '
+            f'data-select="{html.escape(name)}">{html.escape(name)}</button></td>'
+            f"<td>{len(files_by_name[name])}</td>"
+            f"<td>{sum(c for _, c in out_edges[name])}</td>"
+            f"<td>{sum(c for _, c in in_edges[name])}</td></tr>"
+        )
+    file_sections = []
+    for name in names:
+        items = "".join(
+            f"<li><code>{html.escape(f)}</code></li>" for f in files_by_name[name]
+        )
+        file_sections.append(
+            f"<details><summary>{html.escape(name)} — "
+            f"{len(files_by_name[name])} files</summary><ul>{items}</ul></details>"
+        )
+    return pos, radius, detail, rows, file_sections
+
+
+def _map_svg(
+    names: list[str],
+    files_by_name: dict[str, list[str]],
+    edges: list[tuple[str, str, int]],
+    pos: dict[str, tuple[float, float]],
+    radius: dict[str, float],
+    *,
+    svg_id: str,
+    data_attr: str,
+    unit: str,
+    aria: str,
+    inside_labels: bool,
+) -> str:
+    """The map's SVG: weighted arrows, then circles, then (optionally) labels.
+
+    Shared by the tools route map and the game group map. With
+    inside_labels, a big circle carries its name inside in white and all
+    labels render in a second pass, after every circle, so a hub's name
+    is never painted over by a neighbour.
+    """
+    color = {
+        name: _LANDING_COLORS[i % len(_LANDING_COLORS)]
+        for i, name in enumerate(names)
+    }
+    max_count = max((c for _, _, c in edges), default=1)
+
+    def edge_xy(a: str, b: str) -> tuple[float, float, float, float]:
+        ax, ay = pos[a]
+        bx, by = pos[b]
+        dx, dy = bx - ax, by - ay
+        d = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / d, dy / d
+        return (
+            ax + ux * (radius[a] + 2),
+            ay + uy * (radius[a] + 2),
+            bx - ux * (radius[b] + 7),
+            by - uy * (radius[b] + 7),
+        )
+
+    svg = [
+        f'<svg id="{svg_id}" viewBox="0 0 1240 800" role="img" '
+        f'aria-label="{aria}">',
+        "<defs><marker id=\"arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" "
+        'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+        '<path d="M0,0 L10,5 L0,10 z" fill="#8a94a0"/></marker></defs>',
+    ]
+    for a, b, c in edges:
+        x1, y1, x2, y2 = edge_xy(a, b)
+        w = 1 + 2.4 * math.sqrt(c / max_count)
+        svg.append(
+            f'<line class="edge" data-from="{html.escape(a)}" '
+            f'data-to="{html.escape(b)}" x1="{x1:.1f}" y1="{y1:.1f}" '
+            f'x2="{x2:.1f}" y2="{y2:.1f}" stroke-width="{w:.2f}" '
+            'marker-end="url(#arrow)">'
+            f"<title>{html.escape(a)} -&gt; {html.escape(b)}: {c} {unit}</title></line>"
+        )
+        if c >= 10:
+            svg.append(
+                f'<text class="ecount" x="{(x1 + x2) / 2:.1f}" '
+                f'y="{(y1 + y2) / 2:.1f}">{c}</text>'
+            )
+    for name in names:
+        x, y = pos[name]
+        r = radius[name]
+        node = (
+            f'<g class="node" data-{data_attr}="{html.escape(name)}" tabindex="0" '
+            f'transform="translate({x:.1f},{y:.1f})">'
+            f'<circle r="{r:.1f}" fill="{color[name]}"/>'
+        )
+        if not inside_labels:
+            node += (
+                f'<text class="rname" y="{r + 16:.1f}">{html.escape(name)}</text>'
+                f'<text class="rcount" y="{r + 30:.1f}">'
+                f"{len(files_by_name[name])} files</text>"
+            )
+        node += f"<title>{html.escape(name)}: {len(files_by_name[name])} files</title></g>"
+        svg.append(node)
+    if inside_labels:
+        for name in names:
+            x, y = pos[name]
+            r = radius[name]
+            if r >= 30:
+                svg.append(
+                    f'<text class="rname lbl in" x="{x:.1f}" y="{y + 5:.1f}">'
+                    f"{html.escape(name)}</text>"
+                )
+            else:
+                svg.append(
+                    f'<text class="rname lbl" x="{x:.1f}" y="{y + r + 16:.1f}">'
+                    f"{html.escape(name)}</text>"
+                )
+            svg.append(
+                f'<text class="rcount lbl" x="{x:.1f}" y="{y + r + 30:.1f}">'
+                f"{len(files_by_name[name])} files</text>"
+            )
+    svg.append("</svg>")
+    return "\n".join(svg)
+
+
 def _write_tools_landing(tools_dir: Path, out_dir: Path) -> None:
     """Write tools.html: the route map the tools pages open on.
 
@@ -542,93 +692,12 @@ def _write_tools_landing(tools_dir: Path, out_dir: Path) -> None:
         key = (entry["from_route"], entry["to_route"])
         counts[key] = counts.get(key, 0) + 1
     edges = sorted((a, b, c) for (a, b), c in counts.items())
-    pos = _route_layout(names, edges)
-    max_count = max((c for _, _, c in edges), default=1)
-    radius = {name: 11 + 4.5 * math.sqrt(len(routes[name])) for name in names}
-    color = {
-        name: _LANDING_COLORS[i % len(_LANDING_COLORS)]
-        for i, name in enumerate(names)
-    }
-    out_edges: dict[str, list[tuple[str, int]]] = {name: [] for name in names}
-    in_edges: dict[str, list[tuple[str, int]]] = {name: [] for name in names}
-    for a, b, c in edges:
-        out_edges[a].append((b, c))
-        in_edges[b].append((a, c))
-
-    def edge_xy(a: str, b: str) -> tuple[float, float, float, float]:
-        ax, ay = pos[a]
-        bx, by = pos[b]
-        dx, dy = bx - ax, by - ay
-        d = math.hypot(dx, dy) or 1.0
-        ux, uy = dx / d, dy / d
-        return (
-            ax + ux * (radius[a] + 2),
-            ay + uy * (radius[a] + 2),
-            bx - ux * (radius[b] + 7),
-            by - uy * (radius[b] + 7),
-        )
-
-    svg = [
-        '<svg id="routegraph" viewBox="0 0 1240 800" role="img" '
-        'aria-label="Route import graph">',
-        "<defs><marker id=\"arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" "
-        'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
-        '<path d="M0,0 L10,5 L0,10 z" fill="#8a94a0"/></marker></defs>',
-    ]
-    for a, b, c in edges:
-        x1, y1, x2, y2 = edge_xy(a, b)
-        w = 1 + 2.4 * math.sqrt(c / max_count)
-        svg.append(
-            f'<line class="edge" data-from="{html.escape(a)}" '
-            f'data-to="{html.escape(b)}" x1="{x1:.1f}" y1="{y1:.1f}" '
-            f'x2="{x2:.1f}" y2="{y2:.1f}" stroke-width="{w:.2f}" '
-            'marker-end="url(#arrow)">'
-            f"<title>{html.escape(a)} -&gt; {html.escape(b)}: {c} imports</title></line>"
-        )
-        if c >= 10:
-            svg.append(
-                f'<text class="ecount" x="{(x1 + x2) / 2:.1f}" '
-                f'y="{(y1 + y2) / 2:.1f}">{c}</text>'
-            )
-    for name in names:
-        x, y = pos[name]
-        r = radius[name]
-        svg.append(
-            f'<g class="node" data-route="{html.escape(name)}" tabindex="0" '
-            f'transform="translate({x:.1f},{y:.1f})">'
-            f'<circle r="{r:.1f}" fill="{color[name]}"/>'
-            f'<text class="rname" y="{r + 16:.1f}">{html.escape(name)}</text>'
-            f'<text class="rcount" y="{r + 30:.1f}">{len(routes[name])} files</text>'
-            f"<title>{html.escape(name)}: {len(routes[name])} files</title></g>"
-        )
-    svg.append("</svg>")
-
-    detail = {
-        name: {
-            "files": routes[name],
-            "out": [[b, c] for b, c in out_edges[name]],
-            "in": [[a, c] for a, c in in_edges[name]],
-        }
-        for name in names
-    }
-    rows = []
-    for name in names:
-        rows.append(
-            f'<tr><td><button type="button" class="routebtn" '
-            f'data-select="{html.escape(name)}">{html.escape(name)}</button></td>'
-            f"<td>{len(routes[name])}</td>"
-            f"<td>{sum(c for _, c in out_edges[name])}</td>"
-            f"<td>{sum(c for _, c in in_edges[name])}</td></tr>"
-        )
-    file_sections = []
-    for name in names:
-        items = "".join(
-            f"<li><code>{html.escape(f)}</code></li>" for f in routes[name]
-        )
-        file_sections.append(
-            f"<details><summary>{html.escape(name)} — "
-            f"{len(routes[name])} files</summary><ul>{items}</ul></details>"
-        )
+    pos, radius, detail, rows, file_sections = _map_model(names, routes, edges)
+    svg = _map_svg(
+        names, routes, edges, pos, radius,
+        svg_id="routegraph", data_attr="route", unit="imports",
+        aria="Route import graph", inside_labels=False,
+    )
     file_count = len(list(tools_dir.rglob("*.py")))
     routed = sum(len(paths) for paths in routes.values())
     counts_line = (
@@ -636,8 +705,18 @@ def _write_tools_landing(tools_dir: Path, out_dir: Path) -> None:
         f"{routed} routed live files · {len(cross)} cross-route imports"
     )
     page = (
-        _LANDING_TEMPLATE.replace("__COUNTS__", counts_line)
-        .replace("__SVG__", "\n".join(svg))
+        _MAP_HEAD.replace("__TITLE__", "Tools route map")
+        .replace("__STYLE__", _map_style("routegraph", ""))
+        + _LANDING_TEMPLATE.replace("__COUNTS__", counts_line)
+        .replace("__JS__", _map_js(
+            DATA_ID="route-data", ATTR="route",
+            UNIT="${c} import${c>1?'s':''}",
+            OUT_LABEL="imports out", IN_LABEL="imports in",
+            OUT_HEAD="Imports from", IN_HEAD="Imported by",
+            FULL_HREF="tools-full.html",
+            FOOTER="for this route's modules and functions.",
+        ))
+        .replace("__SVG__", svg)
         .replace("__ROWS__", "\n".join(rows))
         .replace("__FILES__", "\n".join(file_sections))
         .replace("__DATA__", json.dumps(detail, indent=1))
@@ -645,13 +724,7 @@ def _write_tools_landing(tools_dir: Path, out_dir: Path) -> None:
     (out_dir / "tools.html").write_text(page, encoding="utf-8")
 
 
-_LANDING_TEMPLATE = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>What Dwells Below — Tools route map</title>
-<style>
-body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 84rem;
+_LANDING_STYLE = """body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 84rem;
   padding: 0 1rem; color: #1f2328; }
 h1 { margin-bottom: .2rem; }
 .sub { color: #57606a; margin-top: 0; }
@@ -661,7 +734,7 @@ nav a.btn { background: #2f81f7; color: #fff; padding: .5rem .9rem;
 .how { color: #57606a; max-width: 62rem; }
 main { display: flex; gap: 1rem; align-items: flex-start; }
 #map { flex: 1; min-width: 0; border: 1px solid #d0d7de; border-radius: 12px; }
-#routegraph { width: 100%; height: auto; display: block; }
+#__GRAPH_ID__ { width: 100%; height: auto; display: block; }
 #panel { width: 21rem; flex: none; border: 1px solid #d0d7de; border-radius: 12px;
   padding: 1rem 1.1rem; max-height: 800px; overflow: auto; }
 #panel h2 { margin-top: 0; font-size: 1.15rem; word-break: break-all; }
@@ -679,6 +752,7 @@ main { display: flex; gap: 1rem; align-items: flex-start; }
   stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
 .rname { font-size: 13px; font-weight: 600; fill: #1f2328; }
 .rcount { font-size: 11px; fill: #57606a; }
+/*__EXTRA__*/
 .ecount { font-size: 10.5px; fill: #57606a; text-anchor: middle;
   paint-order: stroke; stroke: #fff; stroke-width: 3px; }
 table { border-collapse: collapse; margin: .5rem 0 1.5rem; }
@@ -690,11 +764,89 @@ details { margin: .3rem 0; }
 details ul { margin: .3rem 0 .6rem; }
 @media (max-width: 900px) { main { flex-direction: column; }
   #panel { width: auto; max-height: none; } }
+"""
+
+
+_LANDING_JS = """"use strict";
+const DATA = JSON.parse(document.getElementById('__DATA_ID__').textContent);
+const panel = document.getElementById('panel');
+const DEFAULT_PANEL = panel.innerHTML;
+let selected = null;
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+function linkList(pairs){
+  if(!pairs.length) return '<p class="muted">None</p>';
+  return '<ul>' + pairs.map(([r,c]) =>
+    `<li><a href="#" data-pick="${esc(r)}">${esc(r)}</a> — __UNIT__</li>`
+  ).join('') + '</ul>';
+}
+function select(name){
+  selected = name;
+  const near = new Set();
+  if(name){ near.add(name);
+    for(const [r] of DATA[name].out) near.add(r);
+    for(const [r] of DATA[name].in) near.add(r); }
+  document.querySelectorAll('.node').forEach(g=>{
+    g.classList.toggle('dim', !!name && !near.has(g.dataset.__ATTR__));
+    g.classList.toggle('sel', g.dataset.__ATTR__===name); });
+  document.querySelectorAll('.edge').forEach(p=>{
+    const on = !!name && (p.dataset.from===name || p.dataset.to===name);
+    p.classList.toggle('dim', !!name && !on);
+    p.classList.toggle('hl', on); });
+  if(!name){ panel.innerHTML = DEFAULT_PANEL; return; }
+  const d = DATA[name];
+  const outTotal = d.out.reduce((s,[,c])=>s+c,0);
+  const inTotal = d.in.reduce((s,[,c])=>s+c,0);
+  panel.innerHTML = `<h2>${esc(name)}</h2>
+    <p>${d.files.length} files · ${outTotal} __OUT_LABEL__ · ${inTotal} __IN_LABEL__</p>
+    <h3>__OUT_HEAD__</h3>${linkList(d.out)}
+    <h3>__IN_HEAD__</h3>${linkList(d.in)}
+    <h3>Files</h3><ul class="files">${d.files.map(f=>`<li><code>${esc(f)}</code></li>`).join('')}</ul>
+    <p><a href="__FULL_HREF__">Open the full graph</a> __FOOTER__</p>`;
+  panel.querySelectorAll('[data-pick]').forEach(a =>
+    a.addEventListener('click', ev => { ev.preventDefault(); select(a.dataset.pick); }));
+}
+document.querySelectorAll('.node').forEach(g=>{
+  g.addEventListener('click', ev => { ev.stopPropagation();
+    select(g.dataset.__ATTR__===selected ? null : g.dataset.__ATTR__); });
+  g.addEventListener('keydown', ev => { if(ev.key==='Enter' || ev.key===' '){
+    ev.preventDefault(); select(g.dataset.__ATTR__===selected ? null : g.dataset.__ATTR__); } });
+});
+document.getElementById('map').addEventListener('click', ()=>select(null));
+document.querySelectorAll('[data-select]').forEach(el =>
+  el.addEventListener('click', ()=>select(el.dataset.select)));
+"""
+
+
+def _map_style(graph_id: str, extra_css: str) -> str:
+    """The map pages' shared stylesheet, per graph id + extra rules."""
+    return _LANDING_STYLE.replace("__GRAPH_ID__", graph_id).replace(
+        "/*__EXTRA__*/\n", extra_css
+    ).rstrip("\n")
+
+
+def _map_js(**slots: str) -> str:
+    """The map pages' shared picker script, with per-page wording."""
+    js = _LANDING_JS
+    for key, value in slots.items():
+        js = js.replace(f"__{key}__", value)
+    return js.rstrip("\n")
+
+
+_MAP_HEAD = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What Dwells Below — __TITLE__</title>
+<style>
+__STYLE__
 </style>
 </head>
 <body>
-<h1>Tools route map</h1>
-<p class="sub">__COUNTS__</p>
+<h1>__TITLE__</h1>
+"""
+
+
+_LANDING_TEMPLATE = """<p class="sub">__COUNTS__</p>
 <nav>
   <a class="btn" href="tools-full.html">Full interactive graph — modules · classes · functions</a>
   <a href="tools.json">Import map (tools.json)</a>
@@ -726,53 +878,7 @@ __ROWS__
 __FILES__
 <script id="route-data" type="application/json">__DATA__</script>
 <script>
-"use strict";
-const DATA = JSON.parse(document.getElementById('route-data').textContent);
-const panel = document.getElementById('panel');
-const DEFAULT_PANEL = panel.innerHTML;
-let selected = null;
-function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;');}
-function linkList(pairs){
-  if(!pairs.length) return '<p class="muted">None</p>';
-  return '<ul>' + pairs.map(([r,c]) =>
-    `<li><a href="#" data-pick="${esc(r)}">${esc(r)}</a> — ${c} import${c>1?'s':''}</li>`
-  ).join('') + '</ul>';
-}
-function select(name){
-  selected = name;
-  const near = new Set();
-  if(name){ near.add(name);
-    for(const [r] of DATA[name].out) near.add(r);
-    for(const [r] of DATA[name].in) near.add(r); }
-  document.querySelectorAll('.node').forEach(g=>{
-    g.classList.toggle('dim', !!name && !near.has(g.dataset.route));
-    g.classList.toggle('sel', g.dataset.route===name); });
-  document.querySelectorAll('.edge').forEach(p=>{
-    const on = !!name && (p.dataset.from===name || p.dataset.to===name);
-    p.classList.toggle('dim', !!name && !on);
-    p.classList.toggle('hl', on); });
-  if(!name){ panel.innerHTML = DEFAULT_PANEL; return; }
-  const d = DATA[name];
-  const outTotal = d.out.reduce((s,[,c])=>s+c,0);
-  const inTotal = d.in.reduce((s,[,c])=>s+c,0);
-  panel.innerHTML = `<h2>${esc(name)}</h2>
-    <p>${d.files.length} files · ${outTotal} imports out · ${inTotal} imports in</p>
-    <h3>Imports from</h3>${linkList(d.out)}
-    <h3>Imported by</h3>${linkList(d.in)}
-    <h3>Files</h3><ul class="files">${d.files.map(f=>`<li><code>${esc(f)}</code></li>`).join('')}</ul>
-    <p><a href="tools-full.html">Open the full graph</a> for this route's modules and functions.</p>`;
-  panel.querySelectorAll('[data-pick]').forEach(a =>
-    a.addEventListener('click', ev => { ev.preventDefault(); select(a.dataset.pick); }));
-}
-document.querySelectorAll('.node').forEach(g=>{
-  g.addEventListener('click', ev => { ev.stopPropagation();
-    select(g.dataset.route===selected ? null : g.dataset.route); });
-  g.addEventListener('keydown', ev => { if(ev.key==='Enter' || ev.key===' '){
-    ev.preventDefault(); select(g.dataset.route===selected ? null : g.dataset.route); } });
-});
-document.getElementById('map').addEventListener('click', ()=>select(null));
-document.querySelectorAll('[data-select]').forEach(el =>
-  el.addEventListener('click', ()=>select(el.dataset.select)));
+__JS__
 </script>
 </body>
 </html>
@@ -1160,112 +1266,13 @@ def _write_game_landing(
             counts[(a, b)] = counts.get((a, b), 0) + 1
     edges = sorted((a, b, c) for (a, b), c in counts.items())
     names = sorted(groups)
-    radius = {name: 11 + 4.5 * math.sqrt(len(groups[name])) for name in names}
-    pos = _route_layout(names, edges)
+    pos, radius, detail, rows, file_sections = _map_model(names, groups, edges)
     _spread_overlaps(pos, radius, names)
-    max_count = max((c for _, _, c in edges), default=1)
-    color = {
-        name: _LANDING_COLORS[i % len(_LANDING_COLORS)]
-        for i, name in enumerate(names)
-    }
-    out_edges: dict[str, list[tuple[str, int]]] = {name: [] for name in names}
-    in_edges: dict[str, list[tuple[str, int]]] = {name: [] for name in names}
-    for a, b, c in edges:
-        out_edges[a].append((b, c))
-        in_edges[b].append((a, c))
-
-    def edge_xy(a: str, b: str) -> tuple[float, float, float, float]:
-        ax, ay = pos[a]
-        bx, by = pos[b]
-        dx, dy = bx - ax, by - ay
-        d = math.hypot(dx, dy) or 1.0
-        ux, uy = dx / d, dy / d
-        return (
-            ax + ux * (radius[a] + 2),
-            ay + uy * (radius[a] + 2),
-            bx - ux * (radius[b] + 7),
-            by - uy * (radius[b] + 7),
-        )
-
-    svg = [
-        '<svg id="groupgraph" viewBox="0 0 1240 800" role="img" '
-        'aria-label="Group dependency graph">',
-        "<defs><marker id=\"arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" "
-        'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
-        '<path d="M0,0 L10,5 L0,10 z" fill="#8a94a0"/></marker></defs>',
-    ]
-    for a, b, c in edges:
-        x1, y1, x2, y2 = edge_xy(a, b)
-        w = 1 + 2.4 * math.sqrt(c / max_count)
-        svg.append(
-            f'<line class="edge" data-from="{html.escape(a)}" '
-            f'data-to="{html.escape(b)}" x1="{x1:.1f}" y1="{y1:.1f}" '
-            f'x2="{x2:.1f}" y2="{y2:.1f}" stroke-width="{w:.2f}" '
-            'marker-end="url(#arrow)">'
-            f"<title>{html.escape(a)} -&gt; {html.escape(b)}: {c} dependencies</title></line>"
-        )
-        if c >= 10:
-            svg.append(
-                f'<text class="ecount" x="{(x1 + x2) / 2:.1f}" '
-                f'y="{(y1 + y2) / 2:.1f}">{c}</text>'
-            )
-    for name in names:
-        x, y = pos[name]
-        r = radius[name]
-        svg.append(
-            f'<g class="node" data-group="{html.escape(name)}" tabindex="0" '
-            f'transform="translate({x:.1f},{y:.1f})">'
-            f'<circle r="{r:.1f}" fill="{color[name]}"/>'
-            f"<title>{html.escape(name)}: {len(groups[name])} files</title></g>"
-        )
-    # Labels render in a second pass, after every circle, so a big hub's
-    # name is never painted over by a neighbour's circle. A big circle
-    # carries its name inside, in white; smaller circles label below.
-    for name in names:
-        x, y = pos[name]
-        r = radius[name]
-        if r >= 30:
-            svg.append(
-                f'<text class="rname lbl in" x="{x:.1f}" y="{y + 5:.1f}">'
-                f"{html.escape(name)}</text>"
-            )
-        else:
-            svg.append(
-                f'<text class="rname lbl" x="{x:.1f}" y="{y + r + 16:.1f}">'
-                f"{html.escape(name)}</text>"
-            )
-        svg.append(
-            f'<text class="rcount lbl" x="{x:.1f}" y="{y + r + 30:.1f}">'
-            f"{len(groups[name])} files</text>"
-        )
-    svg.append("</svg>")
-
-    detail = {
-        name: {
-            "files": groups[name],
-            "out": [[b, c] for b, c in out_edges[name]],
-            "in": [[a, c] for a, c in in_edges[name]],
-        }
-        for name in names
-    }
-    rows = []
-    for name in names:
-        rows.append(
-            f'<tr><td><button type="button" class="routebtn" '
-            f'data-select="{html.escape(name)}">{html.escape(name)}</button></td>'
-            f"<td>{len(groups[name])}</td>"
-            f"<td>{sum(c for _, c in out_edges[name])}</td>"
-            f"<td>{sum(c for _, c in in_edges[name])}</td></tr>"
-        )
-    file_sections = []
-    for name in names:
-        items = "".join(
-            f"<li><code>{html.escape(f)}</code></li>" for f in groups[name]
-        )
-        file_sections.append(
-            f"<details><summary>{html.escape(name)} — "
-            f"{len(groups[name])} files</summary><ul>{items}</ul></details>"
-        )
+    svg = _map_svg(
+        names, groups, edges, pos, radius,
+        svg_id="groupgraph", data_attr="group", unit="dependencies",
+        aria="Group dependency graph", inside_labels=True,
+    )
     cross_total = sum(c for _, _, c in edges)
     counts_line = (
         f"{len(files)} files · {len(names)} groups · "
@@ -1294,9 +1301,25 @@ def _write_game_landing(
         "bundle and in this page's summary.</p>"
     )
     page = (
-        _GAME_LANDING_TEMPLATE.replace("__COUNTS__", counts_line)
+        _MAP_HEAD.replace("__TITLE__", "Game group map")
+        .replace("__STYLE__", _map_style(
+            "groupgraph",
+            ".lbl { text-anchor: middle; pointer-events: none; "
+            "paint-order: stroke;\n"
+            "  stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }\n"
+            ".lbl.in { fill: #fff; stroke: none; paint-order: normal; }\n",
+        ))
+        + _GAME_LANDING_TEMPLATE.replace("__COUNTS__", counts_line)
+        .replace("__JS__", _map_js(
+            DATA_ID="group-data", ATTR="group",
+            UNIT="${c} dependenc${c>1?'ies':'y'}",
+            OUT_LABEL="dependencies out", IN_LABEL="dependencies in",
+            OUT_HEAD="Depends on", IN_HEAD="Depended on by",
+            FULL_HREF="game-full.html",
+            FOOTER="for this group's files in context.",
+        ))
         .replace("__HEALTH__", health_block)
-        .replace("__SVG__", "\n".join(svg))
+        .replace("__SVG__", svg)
         .replace("__ROWS__", "\n".join(rows))
         .replace("__FILES__", "\n".join(file_sections))
         .replace("__DATA__", json.dumps(detail, indent=1))
@@ -1304,59 +1327,7 @@ def _write_game_landing(
     (out_dir / "game.html").write_text(page, encoding="utf-8")
 
 
-_GAME_LANDING_TEMPLATE = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>What Dwells Below — Game group map</title>
-<style>
-body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 84rem;
-  padding: 0 1rem; color: #1f2328; }
-h1 { margin-bottom: .2rem; }
-.sub { color: #57606a; margin-top: 0; }
-nav { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin: 1rem 0; }
-nav a.btn { background: #2f81f7; color: #fff; padding: .5rem .9rem;
-  border-radius: 8px; text-decoration: none; font-weight: 600; }
-.how { color: #57606a; max-width: 62rem; }
-main { display: flex; gap: 1rem; align-items: flex-start; }
-#map { flex: 1; min-width: 0; border: 1px solid #d0d7de; border-radius: 12px; }
-#groupgraph { width: 100%; height: auto; display: block; }
-#panel { width: 21rem; flex: none; border: 1px solid #d0d7de; border-radius: 12px;
-  padding: 1rem 1.1rem; max-height: 800px; overflow: auto; }
-#panel h2 { margin-top: 0; font-size: 1.15rem; word-break: break-all; }
-#panel h3 { margin-bottom: .3rem; font-size: .95rem; }
-#panel ul { margin: .2rem 0 .8rem; padding-left: 1.1rem; }
-#panel .files { font-size: .82rem; padding-left: .4rem; list-style: none; }
-#panel .muted { color: #57606a; }
-.edge { stroke: #aeb6bf; opacity: .55; }
-.edge.hl { stroke: #2f81f7; opacity: 1; }
-.edge.dim, .node.dim { opacity: .08; }
-.node { cursor: pointer; }
-.node circle { stroke: #fff; stroke-width: 1.5px; }
-.node.sel circle { stroke: #1f2328; stroke-width: 3px; }
-.node text { text-anchor: middle; pointer-events: none; paint-order: stroke;
-  stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
-.rname { font-size: 13px; font-weight: 600; fill: #1f2328; }
-.rcount { font-size: 11px; fill: #57606a; }
-.lbl { text-anchor: middle; pointer-events: none; paint-order: stroke;
-  stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
-.lbl.in { fill: #fff; stroke: none; paint-order: normal; }
-.ecount { font-size: 10.5px; fill: #57606a; text-anchor: middle;
-  paint-order: stroke; stroke: #fff; stroke-width: 3px; }
-table { border-collapse: collapse; margin: .5rem 0 1.5rem; }
-th, td { border: 1px solid #d0d7de; padding: .35rem .8rem; text-align: left; }
-td:nth-child(n+2) { text-align: right; }
-.routebtn { background: none; border: none; color: #2f81f7; cursor: pointer;
-  font: inherit; padding: 0; }
-details { margin: .3rem 0; }
-details ul { margin: .3rem 0 .6rem; }
-@media (max-width: 900px) { main { flex-direction: column; }
-  #panel { width: auto; max-height: none; } }
-</style>
-</head>
-<body>
-<h1>Game group map</h1>
-<p class="sub">__COUNTS__</p>
+_GAME_LANDING_TEMPLATE = """<p class="sub">__COUNTS__</p>
 <nav>
   <a class="btn" href="game-full.html">Full graph — every file</a>
   <a href="game/">Health bundle</a>
@@ -1389,53 +1360,7 @@ __ROWS__
 __FILES__
 <script id="group-data" type="application/json">__DATA__</script>
 <script>
-"use strict";
-const DATA = JSON.parse(document.getElementById('group-data').textContent);
-const panel = document.getElementById('panel');
-const DEFAULT_PANEL = panel.innerHTML;
-let selected = null;
-function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;');}
-function linkList(pairs){
-  if(!pairs.length) return '<p class="muted">None</p>';
-  return '<ul>' + pairs.map(([r,c]) =>
-    `<li><a href="#" data-pick="${esc(r)}">${esc(r)}</a> — ${c} dependenc${c>1?'ies':'y'}</li>`
-  ).join('') + '</ul>';
-}
-function select(name){
-  selected = name;
-  const near = new Set();
-  if(name){ near.add(name);
-    for(const [r] of DATA[name].out) near.add(r);
-    for(const [r] of DATA[name].in) near.add(r); }
-  document.querySelectorAll('.node').forEach(g=>{
-    g.classList.toggle('dim', !!name && !near.has(g.dataset.group));
-    g.classList.toggle('sel', g.dataset.group===name); });
-  document.querySelectorAll('.edge').forEach(p=>{
-    const on = !!name && (p.dataset.from===name || p.dataset.to===name);
-    p.classList.toggle('dim', !!name && !on);
-    p.classList.toggle('hl', on); });
-  if(!name){ panel.innerHTML = DEFAULT_PANEL; return; }
-  const d = DATA[name];
-  const outTotal = d.out.reduce((s,[,c])=>s+c,0);
-  const inTotal = d.in.reduce((s,[,c])=>s+c,0);
-  panel.innerHTML = `<h2>${esc(name)}</h2>
-    <p>${d.files.length} files · ${outTotal} dependencies out · ${inTotal} dependencies in</p>
-    <h3>Depends on</h3>${linkList(d.out)}
-    <h3>Depended on by</h3>${linkList(d.in)}
-    <h3>Files</h3><ul class="files">${d.files.map(f=>`<li><code>${esc(f)}</code></li>`).join('')}</ul>
-    <p><a href="game-full.html">Open the full graph</a> for this group's files in context.</p>`;
-  panel.querySelectorAll('[data-pick]').forEach(a =>
-    a.addEventListener('click', ev => { ev.preventDefault(); select(a.dataset.pick); }));
-}
-document.querySelectorAll('.node').forEach(g=>{
-  g.addEventListener('click', ev => { ev.stopPropagation();
-    select(g.dataset.group===selected ? null : g.dataset.group); });
-  g.addEventListener('keydown', ev => { if(ev.key==='Enter' || ev.key===' '){
-    ev.preventDefault(); select(g.dataset.group===selected ? null : g.dataset.group); } });
-});
-document.getElementById('map').addEventListener('click', ()=>select(null));
-document.querySelectorAll('[data-select]').forEach(el =>
-  el.addEventListener('click', ()=>select(el.dataset.select)));
+__JS__
 </script>
 </body>
 </html>
