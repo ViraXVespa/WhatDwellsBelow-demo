@@ -5,10 +5,12 @@ Local: python tools/release.py graphs --out _out/graphs
 CI:    called with --out site/graphs
 
 Writes:
-  index.html, game.html
+  index.html
+  game.html      (group map: one node per gdhealth group)
+  game-full.html (gdhealth emerge page: every file, one graph)
   tools.html     (route map: one node per tools-code-map route)
   tools-full.html (interactive py-code-visualizer graph, opens at module level)
-  game/          (full gdhealth bundle)
+  game/          (full gdhealth bundle, sweep exemptions applied)
   tools/         (machine-readable tools health from py-code-visualizer + jscpd)
   tools.json     (simple import map)
 """
@@ -282,7 +284,15 @@ def _run_pcv(bin_path: Path, args: list[str], **kwargs) -> subprocess.CompletedP
 
 
 def run_gdhealth(root: Path, out_dir: Path) -> None:
-    """Run gdhealth health (default bundle location) and copy all artifacts."""
+    """Run gdhealth health (default bundle location) and copy all artifacts.
+
+    The published game pages mirror the tools pages: game.html is a
+    generated group map (see _write_game_landing) and gdhealth's own
+    file-level emerge page moves to game-full.html. Findings the gdhealth
+    sweeps reviewed and approved to leave are applied to the copied
+    bundle from tools/data/game_health_allow.json, so the published
+    bundle reads clean while a raw gdhealth run still reports everything.
+    """
     bin_path = ensure_gdhealth()
     default_bundle = root / "reports" / "code-health"
 
@@ -311,7 +321,7 @@ def run_gdhealth(root: Path, out_dir: Path) -> None:
             html = candidate
             break
     if html:
-        shutil.copy2(html, out_dir / "game.html")
+        shutil.copy2(html, out_dir / "game-full.html")
     else:
         html_tmp = out_dir / "_gdhealth_html"
         if html_tmp.exists():
@@ -328,12 +338,18 @@ def run_gdhealth(root: Path, out_dir: Path) -> None:
             next(html_tmp.rglob("*.html"), None),
         ):
             if candidate and candidate.is_file():
-                shutil.copy2(candidate, out_dir / "game.html")
+                shutil.copy2(candidate, out_dir / "game-full.html")
                 break
         shutil.rmtree(html_tmp)
 
     shutil.rmtree(default_bundle)
-    print(f"game health bundle -> {game_dir} (and game.html)")
+    kept, allowlisted = _apply_game_allowlist(root, game_dir)
+    _write_game_landing(game_dir, out_dir, kept, allowlisted)
+    print(
+        f"game health bundle -> {game_dir} (group map: game.html, "
+        f"full graph: game-full.html; findings {len(kept)} kept, "
+        f"{len(allowlisted)} exempted)"
+    )
 
 
 def _python_imports(path: Path) -> list[str]:
@@ -683,7 +699,7 @@ details ul { margin: .3rem 0 .6rem; }
   <a class="btn" href="tools-full.html">Full interactive graph — modules · classes · functions</a>
   <a href="tools.json">Import map (tools.json)</a>
   <a href="tools/">Health bundle</a>
-  <a href="game.html">Game graph</a>
+  <a href="game.html">Game group map</a>
   <a href="index.html">All graphs</a>
 </nav>
 <p class="how">Each circle is one route — an area of the tools code, from
@@ -923,6 +939,507 @@ def _allowlisted(finding: dict, allow: dict) -> dict | None:
             } == names:
                 return entry
     return None
+
+
+def _load_game_allowlist(root: Path) -> list:
+    """Findings the gdhealth sweeps reviewed and approved to leave.
+
+    tools/data/game_health_allow.json, next to the tools allowlist.
+    Missing file means nothing is exempted yet. An unreadable file warns
+    and is treated as empty, so a bad edit fails open (the findings
+    return) rather than failing the command.
+    """
+    path = root / "tools" / "data" / "game_health_allow.json"
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        print(f"warning: game health allowlist unreadable: {path}")
+        return []
+    return data.get("findings", [])
+
+
+def _game_allowlisted(finding: dict, entries: list) -> dict | None:
+    """The game allowlist entry that covers this gdhealth finding, or None.
+
+    Complexity findings match on rule + file + function; cycle findings
+    match on the sorted member list, like the tools cycle entries.
+    """
+    for entry in entries:
+        if entry.get("rule_id") != finding.get("rule_id"):
+            continue
+        if "cycle" in entry:
+            if sorted(entry["cycle"]) == sorted(finding.get("related_files") or []):
+                return entry
+        elif entry.get("file") == finding.get("file") and entry.get(
+            "function"
+        ) == finding.get("function"):
+            return entry
+    return None
+
+
+def _partition_game_findings(
+    findings: list, entries: list
+) -> tuple[list, list, set]:
+    """Split gdhealth findings into (kept, allowlisted, used entry ids)."""
+    used: set = set()
+    kept: list = []
+    allowlisted: list = []
+    for finding in findings:
+        entry = _game_allowlisted(finding, entries)
+        if entry is None:
+            kept.append(finding)
+        else:
+            used.add(id(entry))
+            allowlisted.append(
+                {
+                    **finding,
+                    "reason": entry.get("reason", ""),
+                    "source": entry.get("source", ""),
+                }
+            )
+    return kept, allowlisted, used
+
+
+def _rewrite_game_summary(path: Path, kept: list, allowlisted: list) -> None:
+    """Bring the bundle's summary.txt in line with the exemptions.
+
+    gdhealth writes the raw count and a findings listing; after the
+    allowlist moves findings out, the header count and the findings
+    section are regenerated from the kept list so the text view tells
+    the same story as policy.json. A summary without the expected lines
+    is left untouched (gdhealth's format is not ours to guess at).
+    """
+    if not path.is_file() or not allowlisted:
+        return
+    lines = path.read_text(encoding="utf-8").splitlines()
+    out: list[str] = []
+    changed = False
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if re.fullmatch(r"policy findings: \d+", line):
+            out.append(f"policy findings: {len(kept)}")
+            changed = True
+            i += 1
+            continue
+        if line == "policy findings:":
+            out.append(line)
+            for f in kept:
+                out.append(f"- [{f['severity']}] {f['rule_id']}: {f['message']}")
+            out.append(
+                f"- ({len(allowlisted)} findings exempted with reasons: "
+                "see policy.json allowlisted)"
+            )
+            changed = True
+            i += 1
+            while i < len(lines) and lines[i].startswith("- "):
+                i += 1
+            continue
+        out.append(line)
+        i += 1
+    if changed:
+        path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def _apply_game_allowlist(root: Path, game_dir: Path) -> tuple[list, list]:
+    """Move allowlisted findings out of the published game bundle.
+
+    policy.json keeps the live findings and gains an `allowlisted` list
+    (each finding plus its reason and source); health.json mirrors it
+    and its summary counts the kept findings; summary.txt is rewritten
+    to match. Only the copied bundle changes — gdhealth's own run still
+    reports every finding. Returns (kept, allowlisted). An entry that
+    matches no finding prints a warning, so a stale exemption stays
+    visible instead of silently rotting.
+    """
+    entries = _load_game_allowlist(root)
+    policy_path = game_dir / "policy.json"
+    policy = json.loads(policy_path.read_text(encoding="utf-8"))
+    kept, allowlisted, used = _partition_game_findings(
+        policy.get("findings", []), entries
+    )
+    for entry in entries:
+        if id(entry) not in used:
+            label = entry.get("file") or (entry.get("cycle") or ["?"])[0]
+            print(
+                "warning: game health allowlist entry matches no finding: "
+                f"{entry.get('rule_id')} {label}"
+            )
+    policy["findings"] = kept
+    policy["allowlisted"] = allowlisted
+    policy_path.write_text(json.dumps(policy, indent=2) + "\n", encoding="utf-8")
+
+    health_path = game_dir / "health.json"
+    if health_path.is_file():
+        health = json.loads(health_path.read_text(encoding="utf-8"))
+        h_kept, h_allowlisted, _ = _partition_game_findings(
+            health.get("policy_findings", []), entries
+        )
+        health["policy_findings"] = h_kept
+        health["allowlisted"] = h_allowlisted
+        summary = health.get("summary")
+        if isinstance(summary, dict):
+            summary["policy_finding_count"] = len(h_kept)
+            summary["policy_allowlisted_count"] = len(h_allowlisted)
+        health_path.write_text(json.dumps(health, indent=2) + "\n", encoding="utf-8")
+
+    _rewrite_game_summary(game_dir / "summary.txt", kept, allowlisted)
+    return kept, allowlisted
+
+
+def _spread_overlaps(
+    pos: dict[str, tuple[float, float]],
+    radius: dict[str, float],
+    names: list[str],
+) -> None:
+    """Push overlapping node circles apart, deterministically.
+
+    The force layout positions points, not circles, so the game map's
+    big hub groups (debug, ui, app_flow) land on top of each other. A
+    fixed number of relaxation passes over the name-sorted pairs moves
+    each overlapping pair apart by half the overlap along their axis,
+    clamped to the layout box — same input, same page.
+    """
+    width, height = 1240.0, 800.0
+    pad_x, pad_y = 140.0, 95.0
+    pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1 :]]
+    for _ in range(300):
+        moved = False
+        for a, b in pairs:
+            ax, ay = pos[a]
+            bx, by = pos[b]
+            dx, dy = bx - ax, by - ay
+            d = math.hypot(dx, dy)
+            want = radius[a] + radius[b] + 6.0
+            if d >= want:
+                continue
+            moved = True
+            if d < 0.01:
+                dx, dy, d = 1.0, 0.0, 1.0
+            push = (want - d) / 2
+            ux, uy = dx / d, dy / d
+            pos[a] = (
+                min(max(ax - ux * push, pad_x), width - pad_x),
+                min(max(ay - uy * push, pad_y), height - pad_y),
+            )
+            pos[b] = (
+                min(max(bx + ux * push, pad_x), width - pad_x),
+                min(max(by + uy * push, pad_y), height - pad_y),
+            )
+        if not moved:
+            break
+
+
+def _write_game_landing(
+    game_dir: Path, out_dir: Path, kept: list, allowlisted: list
+) -> None:
+    """Write game.html: the group map the game pages open on.
+
+    One node per gdhealth group from the bundle's graph.json (the groups
+    gdhealth.toml defines, one per routes.yaml door); one arrow per pair
+    of groups, weighted by how many file-to-file dependency edges cross
+    that way — the same edges health.json lists as
+    cross_group_dependencies. Clicking a group lists its files and its
+    neighbours; gdhealth's own file-level page is one click away in
+    game-full.html.
+    """
+    graph = json.loads((game_dir / "graph.json").read_text(encoding="utf-8"))
+    files = graph.get("files", [])
+    group_of = {f["id"]: (f.get("group") or "ungrouped") for f in files}
+    groups: dict[str, list[str]] = {}
+    for f in files:
+        groups.setdefault(group_of[f["id"]], []).append(f["id"])
+    for paths in groups.values():
+        paths.sort()
+    counts: dict[tuple[str, str], int] = {}
+    for e in graph.get("edges", []):
+        a, b = group_of.get(e["from"]), group_of.get(e["to"])
+        if a and b and a != b:
+            counts[(a, b)] = counts.get((a, b), 0) + 1
+    edges = sorted((a, b, c) for (a, b), c in counts.items())
+    names = sorted(groups)
+    radius = {name: 11 + 4.5 * math.sqrt(len(groups[name])) for name in names}
+    pos = _route_layout(names, edges)
+    _spread_overlaps(pos, radius, names)
+    max_count = max((c for _, _, c in edges), default=1)
+    color = {
+        name: _LANDING_COLORS[i % len(_LANDING_COLORS)]
+        for i, name in enumerate(names)
+    }
+    out_edges: dict[str, list[tuple[str, int]]] = {name: [] for name in names}
+    in_edges: dict[str, list[tuple[str, int]]] = {name: [] for name in names}
+    for a, b, c in edges:
+        out_edges[a].append((b, c))
+        in_edges[b].append((a, c))
+
+    def edge_xy(a: str, b: str) -> tuple[float, float, float, float]:
+        ax, ay = pos[a]
+        bx, by = pos[b]
+        dx, dy = bx - ax, by - ay
+        d = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / d, dy / d
+        return (
+            ax + ux * (radius[a] + 2),
+            ay + uy * (radius[a] + 2),
+            bx - ux * (radius[b] + 7),
+            by - uy * (radius[b] + 7),
+        )
+
+    svg = [
+        '<svg id="groupgraph" viewBox="0 0 1240 800" role="img" '
+        'aria-label="Group dependency graph">',
+        "<defs><marker id=\"arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" "
+        'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+        '<path d="M0,0 L10,5 L0,10 z" fill="#8a94a0"/></marker></defs>',
+    ]
+    for a, b, c in edges:
+        x1, y1, x2, y2 = edge_xy(a, b)
+        w = 1 + 2.4 * math.sqrt(c / max_count)
+        svg.append(
+            f'<line class="edge" data-from="{html.escape(a)}" '
+            f'data-to="{html.escape(b)}" x1="{x1:.1f}" y1="{y1:.1f}" '
+            f'x2="{x2:.1f}" y2="{y2:.1f}" stroke-width="{w:.2f}" '
+            'marker-end="url(#arrow)">'
+            f"<title>{html.escape(a)} -&gt; {html.escape(b)}: {c} dependencies</title></line>"
+        )
+        if c >= 10:
+            svg.append(
+                f'<text class="ecount" x="{(x1 + x2) / 2:.1f}" '
+                f'y="{(y1 + y2) / 2:.1f}">{c}</text>'
+            )
+    for name in names:
+        x, y = pos[name]
+        r = radius[name]
+        svg.append(
+            f'<g class="node" data-group="{html.escape(name)}" tabindex="0" '
+            f'transform="translate({x:.1f},{y:.1f})">'
+            f'<circle r="{r:.1f}" fill="{color[name]}"/>'
+            f"<title>{html.escape(name)}: {len(groups[name])} files</title></g>"
+        )
+    # Labels render in a second pass, after every circle, so a big hub's
+    # name is never painted over by a neighbour's circle. A big circle
+    # carries its name inside, in white; smaller circles label below.
+    for name in names:
+        x, y = pos[name]
+        r = radius[name]
+        if r >= 30:
+            svg.append(
+                f'<text class="rname lbl in" x="{x:.1f}" y="{y + 5:.1f}">'
+                f"{html.escape(name)}</text>"
+            )
+        else:
+            svg.append(
+                f'<text class="rname lbl" x="{x:.1f}" y="{y + r + 16:.1f}">'
+                f"{html.escape(name)}</text>"
+            )
+        svg.append(
+            f'<text class="rcount lbl" x="{x:.1f}" y="{y + r + 30:.1f}">'
+            f"{len(groups[name])} files</text>"
+        )
+    svg.append("</svg>")
+
+    detail = {
+        name: {
+            "files": groups[name],
+            "out": [[b, c] for b, c in out_edges[name]],
+            "in": [[a, c] for a, c in in_edges[name]],
+        }
+        for name in names
+    }
+    rows = []
+    for name in names:
+        rows.append(
+            f'<tr><td><button type="button" class="routebtn" '
+            f'data-select="{html.escape(name)}">{html.escape(name)}</button></td>'
+            f"<td>{len(groups[name])}</td>"
+            f"<td>{sum(c for _, c in out_edges[name])}</td>"
+            f"<td>{sum(c for _, c in in_edges[name])}</td></tr>"
+        )
+    file_sections = []
+    for name in names:
+        items = "".join(
+            f"<li><code>{html.escape(f)}</code></li>" for f in groups[name]
+        )
+        file_sections.append(
+            f"<details><summary>{html.escape(name)} — "
+            f"{len(groups[name])} files</summary><ul>{items}</ul></details>"
+        )
+    cross_total = sum(c for _, _, c in edges)
+    counts_line = (
+        f"{len(files)} files · {len(names)} groups · "
+        f"{cross_total} cross-group dependencies · "
+        f"{len(graph.get('cycles', []))} cycles"
+    )
+    by_rule: dict[str, int] = {}
+    for f in allowlisted:
+        by_rule[f["rule_id"]] = by_rule.get(f["rule_id"], 0) + 1
+    rule_bits = ", ".join(
+        f"{html.escape(rule)}: {n}" for rule, n in sorted(by_rule.items())
+    )
+    health_block = (
+        f"<p>Policy findings: <strong>{len(kept)}</strong>. "
+        f"{len(allowlisted)} findings from the gdhealth runs were reviewed "
+        "in the sweeps and approved to leave; they are exempted in this "
+        "published bundle only, each with its reason recorded in "
+        '<a href="game/policy.json">game/policy.json</a> '
+        f"(<code>allowlisted</code>) — {rule_bits}. "
+        "A raw <code>gdhealth health</code> run still reports every "
+        "finding; the exemption list is "
+        "<code>tools/data/game_health_allow.json</code>. gdhealth's own "
+        "page (Full graph, above) is rendered by gdhealth from the source "
+        "tree and still shows the unfiltered counts — gdhealth has no "
+        "per-finding suppression hook, so the exemptions live in the "
+        "bundle and in this page's summary.</p>"
+    )
+    page = (
+        _GAME_LANDING_TEMPLATE.replace("__COUNTS__", counts_line)
+        .replace("__HEALTH__", health_block)
+        .replace("__SVG__", "\n".join(svg))
+        .replace("__ROWS__", "\n".join(rows))
+        .replace("__FILES__", "\n".join(file_sections))
+        .replace("__DATA__", json.dumps(detail, indent=1))
+    )
+    (out_dir / "game.html").write_text(page, encoding="utf-8")
+
+
+_GAME_LANDING_TEMPLATE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What Dwells Below — Game group map</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 84rem;
+  padding: 0 1rem; color: #1f2328; }
+h1 { margin-bottom: .2rem; }
+.sub { color: #57606a; margin-top: 0; }
+nav { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin: 1rem 0; }
+nav a.btn { background: #2f81f7; color: #fff; padding: .5rem .9rem;
+  border-radius: 8px; text-decoration: none; font-weight: 600; }
+.how { color: #57606a; max-width: 62rem; }
+main { display: flex; gap: 1rem; align-items: flex-start; }
+#map { flex: 1; min-width: 0; border: 1px solid #d0d7de; border-radius: 12px; }
+#groupgraph { width: 100%; height: auto; display: block; }
+#panel { width: 21rem; flex: none; border: 1px solid #d0d7de; border-radius: 12px;
+  padding: 1rem 1.1rem; max-height: 800px; overflow: auto; }
+#panel h2 { margin-top: 0; font-size: 1.15rem; word-break: break-all; }
+#panel h3 { margin-bottom: .3rem; font-size: .95rem; }
+#panel ul { margin: .2rem 0 .8rem; padding-left: 1.1rem; }
+#panel .files { font-size: .82rem; padding-left: .4rem; list-style: none; }
+#panel .muted { color: #57606a; }
+.edge { stroke: #aeb6bf; opacity: .55; }
+.edge.hl { stroke: #2f81f7; opacity: 1; }
+.edge.dim, .node.dim { opacity: .08; }
+.node { cursor: pointer; }
+.node circle { stroke: #fff; stroke-width: 1.5px; }
+.node.sel circle { stroke: #1f2328; stroke-width: 3px; }
+.node text { text-anchor: middle; pointer-events: none; paint-order: stroke;
+  stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+.rname { font-size: 13px; font-weight: 600; fill: #1f2328; }
+.rcount { font-size: 11px; fill: #57606a; }
+.lbl { text-anchor: middle; pointer-events: none; paint-order: stroke;
+  stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+.lbl.in { fill: #fff; stroke: none; paint-order: normal; }
+.ecount { font-size: 10.5px; fill: #57606a; text-anchor: middle;
+  paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+table { border-collapse: collapse; margin: .5rem 0 1.5rem; }
+th, td { border: 1px solid #d0d7de; padding: .35rem .8rem; text-align: left; }
+td:nth-child(n+2) { text-align: right; }
+.routebtn { background: none; border: none; color: #2f81f7; cursor: pointer;
+  font: inherit; padding: 0; }
+details { margin: .3rem 0; }
+details ul { margin: .3rem 0 .6rem; }
+@media (max-width: 900px) { main { flex-direction: column; }
+  #panel { width: auto; max-height: none; } }
+</style>
+</head>
+<body>
+<h1>Game group map</h1>
+<p class="sub">__COUNTS__</p>
+<nav>
+  <a class="btn" href="game-full.html">Full graph — every file</a>
+  <a href="game/">Health bundle</a>
+  <a href="tools.html">Tools route map</a>
+  <a href="index.html">All graphs</a>
+</nav>
+<p class="how">Each circle is one group — an area of the game code, from
+<code>gdhealth.toml</code> (one group per <code>routes.yaml</code> door).
+Each arrow is dependencies from one group into another; its number is how
+many file-to-file dependency edges cross that way. Click a group to see
+its files and neighbours.</p>
+<main>
+  <div id="map">__SVG__</div>
+  <aside id="panel">
+    <h2>Pick a group</h2>
+    <p>Click a circle (or a group name in the table below) to see that
+    group's files, what it depends on, and what depends on it.</p>
+    <p>Looking for one file? The <a href="game-full.html">full graph</a>
+    has every file in the game, drawn by gdhealth.</p>
+  </aside>
+</main>
+<h2>Code health</h2>
+__HEALTH__
+<h2>All groups</h2>
+<table>
+<tr><th>Group</th><th>Files</th><th>Dependencies out</th><th>Dependencies in</th></tr>
+__ROWS__
+</table>
+<h2>Files by group</h2>
+__FILES__
+<script id="group-data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById('group-data').textContent);
+const panel = document.getElementById('panel');
+const DEFAULT_PANEL = panel.innerHTML;
+let selected = null;
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+function linkList(pairs){
+  if(!pairs.length) return '<p class="muted">None</p>';
+  return '<ul>' + pairs.map(([r,c]) =>
+    `<li><a href="#" data-pick="${esc(r)}">${esc(r)}</a> — ${c} dependenc${c>1?'ies':'y'}</li>`
+  ).join('') + '</ul>';
+}
+function select(name){
+  selected = name;
+  const near = new Set();
+  if(name){ near.add(name);
+    for(const [r] of DATA[name].out) near.add(r);
+    for(const [r] of DATA[name].in) near.add(r); }
+  document.querySelectorAll('.node').forEach(g=>{
+    g.classList.toggle('dim', !!name && !near.has(g.dataset.group));
+    g.classList.toggle('sel', g.dataset.group===name); });
+  document.querySelectorAll('.edge').forEach(p=>{
+    const on = !!name && (p.dataset.from===name || p.dataset.to===name);
+    p.classList.toggle('dim', !!name && !on);
+    p.classList.toggle('hl', on); });
+  if(!name){ panel.innerHTML = DEFAULT_PANEL; return; }
+  const d = DATA[name];
+  const outTotal = d.out.reduce((s,[,c])=>s+c,0);
+  const inTotal = d.in.reduce((s,[,c])=>s+c,0);
+  panel.innerHTML = `<h2>${esc(name)}</h2>
+    <p>${d.files.length} files · ${outTotal} dependencies out · ${inTotal} dependencies in</p>
+    <h3>Depends on</h3>${linkList(d.out)}
+    <h3>Depended on by</h3>${linkList(d.in)}
+    <h3>Files</h3><ul class="files">${d.files.map(f=>`<li><code>${esc(f)}</code></li>`).join('')}</ul>
+    <p><a href="game-full.html">Open the full graph</a> for this group's files in context.</p>`;
+  panel.querySelectorAll('[data-pick]').forEach(a =>
+    a.addEventListener('click', ev => { ev.preventDefault(); select(a.dataset.pick); }));
+}
+document.querySelectorAll('.node').forEach(g=>{
+  g.addEventListener('click', ev => { ev.stopPropagation();
+    select(g.dataset.group===selected ? null : g.dataset.group); });
+  g.addEventListener('keydown', ev => { if(ev.key==='Enter' || ev.key===' '){
+    ev.preventDefault(); select(g.dataset.group===selected ? null : g.dataset.group); } });
+});
+document.getElementById('map').addEventListener('click', ()=>select(null));
+document.querySelectorAll('[data-select]').forEach(el =>
+  el.addEventListener('click', ()=>select(el.dataset.select)));
+</script>
+</body>
+</html>
+"""
 
 
 def _import_graph(tools_dir: Path) -> dict[str, list[str]]:
@@ -1276,7 +1793,8 @@ a { display: block; margin: 1rem 0; font-size: 1.2rem; }
 <body>
 <h1>Code graphs</h1>
 <p>Interactive file-dependency graphs generated on each Pages deploy.</p>
-<a href="game.html">Game (GDScript)</a>
+<a href="game.html">Game (GDScript) — group map</a>
+<a href="game-full.html">Game full graph (every file)</a>
 <a href="tools.html">Tools (Python) — route map</a>
 <a href="tools-full.html">Tools full graph (modules · classes · functions)</a>
 <p>Machine-readable:</p>

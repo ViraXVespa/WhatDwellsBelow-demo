@@ -63,7 +63,7 @@ By surface: the **Bot** follows `BOT.md` (boot, prove, smokes, which docs it nev
 
 Generates interactive HTML dependency graphs plus machine-readable JSON:
 
-- Game scripts via gdhealth (emerge-html + graph.json)
+- Game scripts via gdhealth (graph.json + the health bundle). The game pages open on the group map (`game.html`: one node per `gdhealth.toml` group, arrows weighted by the cross-group dependency edges); gdhealth's own page — its findings dashboard plus the every-file graph — is `game-full.html`.
 - Tools via py-code-visualizer + a simple import map. The tools pages open on the route map (`tools.html`: one node per tools-code-map route, arrows weighted by the file-to-file imports crossing between routes); the interactive module / class / function graph is `tools-full.html` and opens at module level.
 
 Used by the Pages workflow. Local testing writes to `_out/graphs/` by default.
@@ -72,6 +72,6 @@ gdhealth binary: the latest release, cached in `~/.cache/wdb-graphs/`. If the Gi
 
 py-code-visualizer and jscpd: py-code-visualizer ships on PyPI, not as a release binary, so the command installs it with pip into `~/.cache/wdb-graphs/py-code-visualizer-<version>/`, pinned to the version the Pages workflow uses (`PY_CODE_VISUALIZER_VERSION` in `tools/lib/release/graphs.py`). It prefers a copy already on PATH (the Pages workflow installs it with `pip install --user`) and only installs its own copy when none is found. jscpd is downloaded from its GitHub releases like gdhealth and cached in `~/.cache/wdb-graphs/`.
 
-Game config: `gdhealth.toml` at the repo root (groups, thresholds, allowed self-factory cycles, forbidden dependencies). One group per routes.yaml door, the same files as that door's code map row; a new script joins its door's group in the same change. The game `_out/graphs/game/health.json` `cross_group_dependencies` lists every edge between doors; `_out/graphs/game/policy.json` `forbidden_dependency` findings are wrong-way routes.
+Game config: `gdhealth.toml` at the repo root (groups, thresholds, allowed self-factory cycles, forbidden dependencies). One group per routes.yaml door, the same files as that door's code map row; a new script joins its door's group in the same change. The game `_out/graphs/game/health.json` `cross_group_dependencies` lists every edge between doors; `_out/graphs/game/policy.json` `forbidden_dependency` findings are wrong-way routes. Findings the gdhealth sweeps reviewed and approved to leave live in `tools/data/game_health_allow.json` (one entry per finding, each with its reason): the graphs command applies them to the published bundle only — `policy.json` / `health.json` move them to an `allowlisted` list and `summary.txt` is rewritten to match — so the published bundle reads clean while a raw gdhealth run still reports everything. gdhealth's own rendered page (`game-full.html`) is unfiltered; gdhealth has no per-finding suppression hook.
 
 Tools config: `design/tools-code-map.md` (one row per routes.yaml gate, the same files as that gate's group in the tools health bundle; a new tools file joins its gate's row in the same change). The tools `health.json` `cross_route_imports` lists every import edge between gates; `graph.json` carries the same plus the route groups.
