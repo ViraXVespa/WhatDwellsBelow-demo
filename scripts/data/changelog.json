@@ -3,6 +3,21 @@
 	"generated_from": "design/changelog",
 	"entries": [
 		{
+			"label": "0.15.7",
+			"points": [
+				{
+					"text": "Fixed the game code-graph page opening as an unreadable tangle, the same fix the tools page got in 0.15.6. The game page used to open on gdhealth's own dashboard, whose graph tab draws all 592 scripts and their links at once. The game page now opens on a group map instead: one circle per area of the game code (the gdhealth groups, one per routes.yaml door), with arrows between areas weighted by how many dependencies cross between them. It reads at a glance. Clicking a circle lists that area's scripts and which areas it depends on and is depended on by."
+				},
+				{
+					"text": "The detail is still all there, one click away. gdhealth's own page \u2014 its findings dashboard and the every-file graph \u2014 now lives on its own page, linked from the map. Nothing it showed was removed; it is gdhealth's unfiltered output, rendered from the source tree."
+				},
+				{
+					"text": "The published game health bundle now reads clean. All 130 gdhealth policy findings still standing after the sweeps were reviewed during those sweeps and approved to leave: the two balance data tables, the complexity findings that are complex because the problem is, the line-count findings the sweeps ruled out of scope, and the App cycle set (the repair in 0.15.5 shrank the big cycle from 291 scripts to 278; what remains is the App autoload facade, which gdhealth draws as a loop by construction). Each finding is now recorded in an exemption list with its reason, and the published bundle's findings list is empty with the exemptions listed alongside it. A raw gdhealth run still reports all 130 \u2014 the exemptions apply to the published bundle only."
+				}
+			],
+			"summary": "The published game graph opens on a readable group map instead of a 592-script tangle, and the published health bundle lists zero findings with all 130 reviewed exemptions recorded with reasons. No gameplay changes."
+		},
+		{
 			"label": "0.15.6",
 			"points": [
 				{
