@@ -4,7 +4,7 @@ extends Object
 
 const VERSION_PATH := "res://scripts/data/version.json"
 const LOG_PATH := "res://scripts/data/changelog.json"
-const PAGES_CHANGELOG := "https://viraxvespa.github.io/WhatDwellsBelow/changelog/"
+const PAGES_CHANGELOG := "https://viraxvespa.github.io/WhatDwellsBelow-demo/changelog/"
 const Store := preload("res://scripts/data/save_store.gd")
 
 static var _web_notes: Dictionary = {}

@@ -112,6 +112,9 @@ gates:
   versioning_log:
     file: design/versioning-log.md
     when: ship_label
+  freeze:
+    file: design/freeze.md
+    when: demo_repo_change_scope
   isolated_media:
     file: design/isolated-media.md
     when: imagine

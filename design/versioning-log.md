@@ -39,7 +39,7 @@ Plain text, no code fence when emitted. Body shape:
 - Overlay lists JSON entries with `label` > `last_seen_game_ver`.
 - First launch or wiped save: show **the current build only**, then write `last_seen_game_ver`.
 - Same series, older patch: show the in-between entries from JSON.
-- Older series: show this series’ new entries from JSON, plus a control that opens `https://viraxvespa.github.io/WhatDwellsBelow/changelog/`.
+- Older series: show this series’ new entries from JSON, plus a control that opens `https://viraxvespa.github.io/WhatDwellsBelow-demo/changelog/`.
 - A / Start or B / Esc dismisses, writes `last_seen_game_ver` = current `label`, focuses Play.
 - Persist `last_seen_game_ver` through `save_store.gd` on the live slot. Do not reuse save-schema `"v"`.
 

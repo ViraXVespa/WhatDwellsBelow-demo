@@ -2,7 +2,9 @@
 
 Gamepad-first dungeon crawler. Pilot disposable spirit avatars, mail loot home, remember skills earned in the dark.
 
-**[Play the demo](https://viraxvespa.github.io/WhatDwellsBelow/)** (GitHub Pages).  
+**This repo is the frozen demo** — the finished vertical slice, kept playable and as the reference base. Full-game development moved to [WhatDwellsBelow](https://github.com/ViraXVespa/WhatDwellsBelow) and the rebuilt tooling to [WhatDwellsBelow-tools](https://github.com/ViraXVespa/WhatDwellsBelow-tools). Only critical fixes land here.
+
+**[Play the demo](https://viraxvespa.github.io/WhatDwellsBelow-demo/)** (GitHub Pages).  
 Support on **[Patreon](https://www.patreon.com/cw/ViraXVespa)**.
 
 Click the canvas for input. Xbox pad works in Chromium; WASD + mouse otherwise.  
@@ -18,11 +20,11 @@ Full Pages (with archives): `python tools/release.py export-web --archives` → 
 
 Interactive dependency graphs (updated on every Pages deploy):
 
-- [Game (GDScript)](https://viraxvespa.github.io/WhatDwellsBelow/graphs/game.html)
-- [Tools (Python)](https://viraxvespa.github.io/WhatDwellsBelow/graphs/tools.html)
-- [Index](https://viraxvespa.github.io/WhatDwellsBelow/graphs/)
+- [Game (GDScript)](https://viraxvespa.github.io/WhatDwellsBelow-demo/graphs/game.html)
+- [Tools (Python)](https://viraxvespa.github.io/WhatDwellsBelow-demo/graphs/tools.html)
+- [Index](https://viraxvespa.github.io/WhatDwellsBelow-demo/graphs/)
 
-Machine-readable (for agents): [game.json](https://viraxvespa.github.io/WhatDwellsBelow/graphs/game.json), [tools.json](https://viraxvespa.github.io/WhatDwellsBelow/graphs/tools.json).
+Machine-readable (for agents): [game.json](https://viraxvespa.github.io/WhatDwellsBelow-demo/graphs/game.json), [tools.json](https://viraxvespa.github.io/WhatDwellsBelow-demo/graphs/tools.json).
 
 Local preview: `python tools/release.py graphs --out _out/graphs` then open `_out/graphs/index.html`.
 

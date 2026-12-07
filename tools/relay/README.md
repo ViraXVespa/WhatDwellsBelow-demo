@@ -12,7 +12,7 @@ Game page (`scripts/ui/pause_settings/report_page.gd`, pad-first): an optional o
 
 Doors and jobs: `node gen-doors.mjs` writes `src/doors.js` (relay check), `scripts/data/bug_doors.gd` (game check) and `scripts/data/bug_doors.json` (picker names = each doc's H1, descriptions = the door's routes.yaml `read_when` and each job doc's "Read when:") from `design/routes.yaml`; run it after a door/job/doc-header change (`--check`, and `npm test` fails when stale). A new door or job changes `src/doors.js`, so redeploy. Smoke P1 `bug_report_ok` (`scripts/debug/smoke/bug_report_check.gd`); shots `camp-pause-pages` `settings-report*`.
 
-Proof (closed 2026-11-09): desktop live reports [#81](https://github.com/ViraXVespa/WhatDwellsBelow/issues/81) and [#82](https://github.com/ViraXVespa/WhatDwellsBelow/issues/82) from a Windows dev build; web dry run only, and Vira accepted the desktop proof on 2026-11-09 (no live web send required). Live Resend delivery verified 2026-11-07 (#78).
+Proof (closed 2026-11-09): desktop live reports [#81](https://github.com/ViraXVespa/WhatDwellsBelow-demo/issues/81) and [#82](https://github.com/ViraXVespa/WhatDwellsBelow-demo/issues/82) from a Windows dev build; web dry run only, and Vira accepted the desktop proof on 2026-11-09 (no live web send required). Live Resend delivery verified 2026-11-07 (#78).
 
 ## Sending and credentials
 
