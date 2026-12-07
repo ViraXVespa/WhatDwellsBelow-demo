@@ -18,7 +18,10 @@ def selftest(root):
               pause_menu=NS(toggle=lambda: calls.append("pause")))
     boot = read("scripts/app/app_boot.gd")
     # world_action reads the scene through Touch.scene_host() (the shot tool reparents it out of current_scene).
-    dispatch = function(boot, "world_action", {"App": NS(Touch=NS(scene_host=lambda: tree.current_scene))}, "host, action")
+    env = {"App": NS(Touch=NS(scene_host=lambda: tree.current_scene)),
+           "Touch": NS(scene_host=lambda: tree.current_scene)}
+    function(boot, "_world_busy", env, "host")
+    dispatch = function(boot, "world_action", env, "host, action")
     dispatch(host, "pause"); dispatch(host, "map_view")
     assert calls == ["pause", "map"]
     for field in ("_menu_loading", "ui_open"):
@@ -64,7 +67,8 @@ def selftest(root):
     assert "[origin, dir, length, width, opacity, on, App.weapon]" in aim
     assert "_last_aim" not in read("scripts/world/player/player_combat.gd")
     gem = read("scripts/ui/hud/hud_act.gd")
-    assert 'set_meta("pulse_tween", null)' in gem and 'Color(col.r, col.g, col.b, alpha)' in gem
+    boss = read("scripts/ui/hud/act_boss.gd")
+    assert 'set_meta("pulse_tween", null)' in boss and 'Color(col.r, col.g, col.b, alpha)' in boss
     torch = read("scripts/graphics/torch_bill.gd")
     assert torch.index("add_child(_flame)") < torch.index("_set_facing_once()", torch.index("add_child(_flame)"))
     assert 'func _process(' not in torch and 'func _aim_flame' not in torch
@@ -106,7 +110,7 @@ def selftest(root):
     assert panel.count('set_process(open or forge_t > 0.0)') == 3
     audio = read("scripts/audio/sfx.gd")
     assert 'loop_player.finished.connect(_restart_adrenaline)' in audio and 'func _process' not in audio
-    assert 'App.adrenaline and adrenaline_loop' in audio
+    assert 'host.adrenaline and adrenaline_loop' in audio
     assert 'App.Boot.release_focus_once(App)' in read("scripts/ui/ui_session.gd")
     assert 'if not OS.has_feature("debug"):' in read("scripts/app/dbg.gd")
     assert 'if floor_on:' in dungeon and 'floor_on = false' in dungeon
@@ -115,7 +119,7 @@ def selftest(root):
     assert 'adrenaline_audio_gated=true' not in smoke and 'torch_facing_once=' not in smoke
     assert 'not a physics-overlap proof' in smoke and 'assert(not ui.is_processing())' in smoke
     minimap = read("scripts/world/dungeon/minimap.gd")
-    reveal = minimap.split("static func reveal_around", 1)[1].split("static func ", 1)[0]
+    reveal = minimap.split("static func _reveal_cell", 1)[1].split("static func ", 1)[0]
     assert "map_img.set_pixel" not in reveal
     assert "map_mask.set_pixel" in reveal
     boot_floor = dungeon.split("static func process_floor", 1)[1].split("static func ", 1)[0]
@@ -152,7 +156,7 @@ def selftest(root):
     sweep(bar, 0.0); sweep(bar, 0.0)
     assert not bar.visible and bar.value == .5 and bar.writes == 3
     sweep(None, .5)
-    dirty = function(gem, "changed", {}, "host, key, value")
+    dirty = function(boss, "changed", {}, "host, key, value")
     h = NS(_state={})
     for key in ("hp", "mana", "level", "resources", "floor", "shrine", "food", "toast", "look", "prompt", "boss"):
         assert dirty(h, key, [1, "en"])
@@ -169,7 +173,7 @@ def selftest(root):
         @x.setter
         def x(self, v): self._x = v; self.writes += 1
     size = Size()
-    fill = function(gem, "fill", {"clampf": lambda v, low, high: max(low, min(v, high))}, "r, w, t")
+    fill = function(boss, "fill", {"clampf": lambda v, low, high: max(low, min(v, high))}, "r, w, t")
     rect = NS(size=size)
     fill(rect, 100, .5); fill(rect, 100, .5)
     assert size.x == 50 and size.writes == 1
