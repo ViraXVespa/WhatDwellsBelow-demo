@@ -36,7 +36,8 @@ def selftest(read=None):
              prog=NS(mana=100, spend_mana=lambda amount: True))
     env = {"App": app, "maxf": max, "float": float,
            "_setup": lambda: NS(ensure_combat_fx=lambda p: None)}
-    funcs = {n: function(combat, n, env) for n in ("try_special", "try_basic", "advance_attack", "basic_duration")}
+    funcs = {n: function(combat, n, env) for n in ("try_special", "try_basic", "advance_attack", "basic_duration",
+                                                  "_special_ready", "_advance_basic", "_advance_wind", "_advance_act", "_advance_rec")}
     cool = function(act, "cooldowns", env)
     scenarios = 0
     for weapon in ("great_axe", "staff", "longbow"):
