@@ -15,7 +15,7 @@ When the current label is newer than saved `last_seen_game_ver`, a “what’s n
 - Gamepad-first. A / Start or B / Esc dismisses, writes `last_seen_game_ver` to the current label, saves, and focuses Play.
 - Overlay always lists every `changelog.json` entry, newest first (current series baked into JSON).
 - Entries with `label` greater than `last_seen_game_ver` render bold dried-ink. First launch or wiped save: only the current build is marked new; older JSON rows still list.
-- Older series: keep the in-series list, plus one control that opens `https://viraxvespa.github.io/WhatDwellsBelow/changelog/`.
+- Older series: keep the in-series list, plus one control that opens `https://viraxvespa.github.io/WhatDwellsBelow-demo/changelog/`.
 - Body shape on screen: build label as a heading, key points, optional subpoints, then the Summary line. Markdown (`**bold**`, `` `code` ``) renders.
 - Long lists scroll with mouse wheel and right stick. D-pad only moves Close / Earlier weeks.
 - Text sits on a solid title-card panel. Play / Updates / Archives MUST NOT take focus while the overlay is open.
