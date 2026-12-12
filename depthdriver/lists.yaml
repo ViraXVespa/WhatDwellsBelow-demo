@@ -8,6 +8,5 @@ player_clips: [idle, idle_to_walk, walk, walk_to_idle, atk_great_axe, atk_staff,
 enemy_clips: [idle, idle_combat, walk, flee, attack, death]
 weapons: [great_axe, staff, longbow]
 affixes: [dmg, def, hp, crit_chance, crit_dmg, move_spd, atk_spd, atk_range, hp_on_hit, hp_on_kill, gather_spd, gather_pow, yield_chance]
-skills: {axe: Great Axe, staff: Staff, bow: Longbow, str: Strength, mag: Magic, rng: Ranged, def: Defense, hp: Hitpoints, mine: Mining, wood: Woodcutting,
-  smith: Smithing}
+skills: [axe, staff, bow, str, mag, rng, def, hp, mine, wood, smith]
 body_types: [female, male]
