@@ -5,9 +5,14 @@ name: Archive
 # archives/docs copies, pushes them, and re-runs Pages. All logic lives in tools/release.py ci-archive
 # (python3 tools/release.py ci-archive --selftest proves it with no GitHub). Idempotent; never forces or deletes.
 # The archive commit is "[skip ci]", so Version, Pages and this workflow ignore it.
+# Trigger: workflow_run on the Version workflow (support patch, 2026-12-17) — the job used to fire on the
+# same push as Version and sleep-poll for its stamp for up to 15 minutes; it now starts when the stamp
+# has landed, which is the ordering the polling faked.
 
 on:
-  push:
+  workflow_run:
+    workflows: [Version]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -30,29 +35,10 @@ concurrency:
 
 jobs:
   archive:
-    if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip ci]')) }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && !contains(github.event.workflow_run.head_commit.message, '[skip ci]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Wait for the Version stamp of this push
-        if: ${{ github.event_name == 'push' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          sleep 20
-          for _ in $(seq 1 60); do
-            open="$(gh run list --workflow version.yml --commit "$GITHUB_SHA" --json status --jq '[.[] | select(.status != "completed")] | length')"
-            if [ "$open" = "0" ]; then
-              echo "Version finished for $GITHUB_SHA"
-              exit 0
-            fi
-            echo "Version still running ($open); waiting"
-            sleep 15
-          done
-          echo "Version still running after 15 minutes; continuing (a rejected push is fetched and rebased)"
-
       - name: Checkout
         uses: actions/checkout@v6
         with:

@@ -6,6 +6,10 @@ extends RefCounted
 ##		   --wdb-shot-scale=PCT --wdb-shot-settle-ms=N
 ## Scripted flow: --wdb-shot-steps=FILE.json [--wdb-shot-frames=DIR] [--wdb-shot-nopix=1]
 ##		   (step_runner.gd; ops in step_ops.gd; design/shot-tool.md)
+## Every flag above is also accepted in its --gameright-shot-* spelling
+## (support patch, 2026-12-17; tool_args.gd's _key resolves the pair, the
+## GameRight spelling winning when present) so GameRight's shot tools can
+## drive this driver; tools/shots.py keeps emitting the --wdb-shot-* forms.
 
 const Args := preload("res://scripts/debug/shot_tool/tool_args.gd")
 const Pose := preload("res://scripts/debug/shot_tool/tool_pose.gd")

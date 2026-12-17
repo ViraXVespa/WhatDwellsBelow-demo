@@ -1,12 +1,13 @@
 name: selftests-nightly
 
-# Every tool selftest on every branch head (python3 tools/check.py selftests), nightly and on demand.
+# Every tool selftest on every branch head (python3 tools/check.py selftests), on demand.
+# The nightly schedule was removed by the 2026-12-17 support patch: this repo is frozen, and the
+# schedule burned runner minutes daily and could open/edit/close tracking issues on its own authority
+# (demo #110). Dispatch remains for upkeep runs.
 # Plus the advisory dead-code sweep (python3 tools/lint.py unused, report mode): findings never fail the run
 # (counts + JSON are in the artifact); a sweep crash or missing RESULT line counts as a failure in the issue.
 # Read-only on the repo: no commits, no pushes. One open issue labeled tooling-selftests tracks failures; all green closes it.
 on:
-  schedule:
-    - cron: "0 8 * * *"
   workflow_dispatch:
 
 permissions:

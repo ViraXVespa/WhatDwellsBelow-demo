@@ -1,0 +1,8 @@
+{"pairs": [
+  {"png": "assets/baked/hub_light.png",
+   "source": "scripts/graphics/light_rt/hub_bake.gd",
+   "stamp": "HUB_BAKE_STAMP"},
+  {"png": "assets/baked/ground_wear.png",
+   "source": "scripts/graphics/ground_shader.gd",
+   "stamp": "GROUND_WEAR_STAMP"}
+]}

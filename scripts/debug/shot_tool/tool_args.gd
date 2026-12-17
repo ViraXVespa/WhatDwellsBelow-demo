@@ -3,6 +3,7 @@ extends RefCounted
 ## Postcard shot CLI arg readers. Leaf module.
 
 const FLAG := "--wdb-shot"
+const FLAG_GR := "--gameright-shot"
 const CliArgs := preload("res://scripts/app/cli_args.gd")
 
 static var _cached: int = -1
@@ -11,25 +12,39 @@ static func args() -> PackedStringArray:
 	return CliArgs.args()
 
 static func _flag_on() -> bool:
-	return FLAG in args()
+	return FLAG in args() or FLAG_GR in args()
 
 static func active() -> bool:
 	if _cached < 0:
 		_cached = 1 if _flag_on() else 0
 	return _cached == 1
 
+## The GameRight spelling of a --wdb-shot* key, when the run carries it
+## (support patch, 2026-12-17): GameRight's shot tools emit only
+## --gameright-shot-*; the demo's own tools/shots.py still emits
+## --wdb-shot-*. A reader takes the GameRight spelling when present and
+## the demo's own otherwise, so both runners drive the same driver.
+static func _key(key: String) -> String:
+	if key.begins_with(FLAG):
+		var gr: String = FLAG_GR + key.substr(FLAG.length())
+		for a: String in args():
+			var s: String = str(a)
+			if s == gr or s.begins_with(gr + "="):
+				return gr
+	return key
+
 static func _arg_int(key: String, fallback: int) -> int:
-	return CliArgs.int_arg(key, fallback)
+	return CliArgs.int_arg(_key(key), fallback)
 
 static func _arg_val(flag: String) -> String:
-	var prefix: String = flag + "="
+	var prefix: String = _key(flag) + "="
 	for a: String in args():
 		if str(a).begins_with(prefix):
 			return str(a).substr(prefix.length())
 	return ""
 
 static func _arg_str(key: String, fallback: String) -> String:
-	var prefix: String = key + "="
+	var prefix: String = _key(key) + "="
 	for a: String in args():
 		var s: String = str(a)
 		if s.begins_with(prefix):
@@ -55,7 +70,7 @@ static func screen_path() -> String:
 	return str(SCREENS.get(scene_name(), ""))
 
 static func run_seed() -> int:
-	return CliArgs.seed_arg("--wdb-shot-seed", 42)
+	return CliArgs.seed_arg(_key("--wdb-shot-seed"), 42)
 
 static func floor_n() -> int:
 	return maxi(1, _arg_int("--wdb-shot-floor", 1))

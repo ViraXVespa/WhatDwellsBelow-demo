@@ -1,0 +1,8 @@
+{"scenes": [
+  {"name": "dungeon"},
+  {"name": "camp"},
+  {"name": "hub", "flag": "camp"},
+  {"name": "title"},
+  {"name": "splash"},
+  {"name": "fs_gate"}
+]}
