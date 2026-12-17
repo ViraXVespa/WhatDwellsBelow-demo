@@ -3,6 +3,27 @@
 	"generated_from": "design/changelog",
 	"entries": [
 		{
+			"label": "1.0.3",
+			"points": [
+				{
+					"text": "The demo's one support patch. The game itself is unchanged \u2014 same floors, same fights, same saves."
+				},
+				{
+					"text": "The demo is now licensed under the Apache License 2.0 (it was MIT), with a NOTICE file, joining the same terms as the full game and the tools. All three are free and open source, supported by donations, not sales."
+				},
+				{
+					"text": "The journal's typeface changes: the old journal font (Patrick Wagesreiter's, under the SIL Open Font License) is replaced by KenPixel Mini by Kenney, which is public domain (CC0) and carries no license obligations."
+				},
+				{
+					"text": "Housekeeping behind the scenes: the frozen demo no longer runs a nightly test schedule, two dead automations are removed, and the archive job no longer waits on another job by polling."
+				},
+				{
+					"text": "The demo's screenshot driver now also answers the GameRight shot tools' commands, so the slice can be captured through the shared tooling."
+				}
+			],
+			"summary": "A support patch for the frozen demo: Apache-2.0 license with NOTICE, a public-domain journal font, CI residue retired, and GameRight shot-tool compatibility. The game is unchanged."
+		},
+		{
 			"label": "1.0.0",
 			"points": [
 				{
