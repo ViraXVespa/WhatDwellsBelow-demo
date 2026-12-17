@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://2m7la5c7nqvl"
-path="res://.godot/imported/ink.ttf-d5d82c450868a6d91bdbbbfca911de3b.fontdata"
+uid="uid://dk14lfl4my3w0"
+path="res://.godot/imported/kenpixel_mini.ttf-c13b90f4b1ce7fa5f179175191dbfb14.fontdata"
 
 [deps]
 
-source_file="res://assets/ui/journal/ink.ttf"
-dest_files=["res://.godot/imported/ink.ttf-d5d82c450868a6d91bdbbbfca911de3b.fontdata"]
+source_file="res://assets/ui/journal/kenpixel_mini.ttf"
+dest_files=["res://.godot/imported/kenpixel_mini.ttf-c13b90f4b1ce7fa5f179175191dbfb14.fontdata"]
 
 [params]
 

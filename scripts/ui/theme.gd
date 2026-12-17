@@ -29,10 +29,10 @@ static var _ink: Font
 static func ink_font() -> Font:
 	if _ink != null:
 		return _ink
-	var loaded: Resource = load("res://assets/ui/journal/ink.ttf")
+	var loaded: Resource = load("res://assets/ui/journal/kenpixel_mini.ttf")
 	if not loaded is Font:
-		push_error("ink font missing: res://assets/ui/journal/ink.ttf")
-		assert(loaded is Font, "ink font missing: res://assets/ui/journal/ink.ttf")
+		push_error("ink font missing: res://assets/ui/journal/kenpixel_mini.ttf")
+		assert(loaded is Font, "ink font missing: res://assets/ui/journal/kenpixel_mini.ttf")
 	_ink = loaded as Font
 	return _ink
 static func text_scale() -> float:

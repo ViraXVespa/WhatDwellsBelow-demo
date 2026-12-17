@@ -28,10 +28,13 @@ static func min_size(w: float, h: float) -> Vector2:
 	return Vector2(w * sc, h * sc)
 
 ## Device pixels per CSS px. The web canvas is device pixels, so a phone at devicePixelRatio 3 shows window px at a
-## third of their size; the floor is in CSS px. Desktop 1. --wdb-dpr=N (or ?wdb-dpr=N) overrides it for shots.
+## third of their size; the floor is in CSS px. Desktop 1. --wdb-dpr=N (or ?wdb-dpr=N) overrides it for shots;
+## --gameright-shot-dpr=N is the same override under the GameRight spelling (support patch, 2026-12-17) and wins when present.
 static func dpr() -> float:
 	if _dpr <= 0.0:
-		_dpr = CliArgs.float_arg("--wdb-dpr", 0.0)
+		_dpr = CliArgs.float_arg("--gameright-shot-dpr", 0.0)
+		if _dpr <= 0.0:
+			_dpr = CliArgs.float_arg("--wdb-dpr", 0.0)
 		if _dpr <= 0.0:
 			_dpr = maxf(DisplayServer.screen_get_scale(), 1.0) if OS.has_feature("web") else 1.0
 	return _dpr
